@@ -96,3 +96,14 @@ UI本体は `text/html;profile=mcp-app` のリソースとして配信される�
 - UI内では未読要約・大切そうなメッセージ・チャット一覧・会話表示ができ、返信は
   プレビュー→画面での明示承認→送信。読み取りで既読は付かない。
 - 未対応ホストでは同じデータがテキスト／構造化結果で返る（後方互換）。
+
+## スマホのClaudeアプリから使う（リモート接続）
+
+ClaudeのスマホアプリはMCP Apps描画に対応するが、リモート（HTTPS）の
+MCPサーバーにしか接続できない。`line-mcp serve --http --port 8765`
+（Streamable HTTP、Bearerトークン必須、既定 `127.0.0.1` バインド）を
+Cloudflare Tunnel等のHTTPSトンネルで公開し、Claude web/desktopで
+カスタムコネクタとして追加すると、スマホアプリにも現れて
+`line_dashboard` の同梱UIがチャット内に開く。手順とセキュリティ警告は
+[remote-phone.md](remote-phone.md) を参照。Museユーザー向けは
+Museアプリ内のSpace「LINE司令塔」が本命。

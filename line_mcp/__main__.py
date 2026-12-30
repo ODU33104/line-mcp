@@ -97,6 +97,13 @@ def cmd_serve(args) -> int:
     if store.get_store() is not None:
         store.start_live_sync()
     start_scheduler()  # scheduled sends fire while the server runs
+    if getattr(args, "http", False):
+        from .http_serve import serve_http
+
+        token = args.token or os.environ.get("LINE_MCP_HTTP_TOKEN") or None
+        serve_http(mcp, host=args.host, port=args.port, token=token,
+                   allowed_hosts=args.allowed_host or None)
+        return 0
     mcp.run()
     return 0
 
@@ -324,7 +331,26 @@ def main() -> None:
     login.add_argument("--page", action="store_true",
                        help="serve a large-QR login page on 127.0.0.1 "
                             "(countdown + PIN; open on a separate screen)")
-    sub.add_parser("serve", help="Run the MCP server over stdio")
+    serve = sub.add_parser(
+        "serve", help="Run the MCP server over stdio "
+                      "(--http for Streamable HTTP + Bearer auth)")
+    serve.add_argument("--http", action="store_true",
+                       help="serve Streamable HTTP instead of stdio, for "
+                            "remote/phone hosts via an HTTPS tunnel "
+                            "(docs/remote-phone.md); Bearer token required")
+    serve.add_argument("--host", default="127.0.0.1",
+                       help="HTTP bind host (default 127.0.0.1; keep it "
+                            "loopback and let the tunnel face the internet)")
+    serve.add_argument("--port", type=int, default=8765,
+                       help="HTTP port (default 8765)")
+    serve.add_argument("--token", default=None,
+                       help="Bearer token for --http (default: generated "
+                            "fresh each run and shown once; or set "
+                            "LINE_MCP_HTTP_TOKEN)")
+    serve.add_argument("--allowed-host", action="append", default=[],
+                       metavar="HOST",
+                       help="extra Host allowed through DNS-rebinding "
+                            "protection — your tunnel hostname; repeatable")
     ui = sub.add_parser(
         "ui", help="LINE-style web UI (127.0.0.1 by default; --lan for phone)")
     ui.add_argument("--port", type=int, default=0,

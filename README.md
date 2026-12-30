@@ -90,7 +90,10 @@ renders inside the chat — nobody has to build their own UI. Periodic checks
 surface only important messages, and every send still needs your explicit
 approval of the exact text (the UI enforces preview → approve → send).
 Running `line-mcp ui --lan` on a PC is only a secondary aid for when a PC is
-already on.
+already on. For Muse users the main phone path is the in-app Space
+(「LINE司令塔」); for Claude's phone app (which renders MCP Apps but only
+reaches *remote* HTTPS servers) use `line-mcp serve --http` behind an HTTPS
+tunnel — see [docs/remote-phone.md](docs/remote-phone.md).
 
 To target specific apps later:
 
@@ -158,7 +161,7 @@ GUI apps start servers with a minimal `PATH`. If yours can't find `uvx`, use its
 </details>
 
 > [!NOTE]
-> **Why isn't this a "custom connector"?** Custom connectors in the Claude app are *remote* servers you add by URL. line-mcp runs **locally on purpose**: your LINE login keys and decrypted messages never leave your computer. The one-click `.mcpb` extension (Option 1) is the local equivalent.
+> **Why isn't this a "custom connector"?** Custom connectors in the Claude app are *remote* servers you add by URL. line-mcp runs **locally on purpose**: your LINE login keys and decrypted messages never leave your computer. The one-click `.mcpb` extension (Option 1) is the local equivalent. If you do want the phone Claude app to reach it, `line-mcp serve --http` (Streamable HTTP, mandatory Bearer token, loopback bind) behind an HTTPS tunnel is the supported route — read the security warnings in [docs/remote-phone.md](docs/remote-phone.md) first.
 
 ## Local UI (secondary — PC aid)
 
@@ -183,9 +186,9 @@ approval) send as you, over plain HTTP — only use it on a network you
 trust, never share the URL, and stop it with Ctrl+C when done. For
 access from outside your home, prefer a private overlay such as
 [Tailscale](https://tailscale.com/) (then open the machine's Tailscale
-address with `--lan`) over exposing the port to the internet; a public
-tunnel (e.g. Cloudflare Tunnel) puts your LINE session behind a public
-URL and is **not** recommended. The token in the URL is a secret,
+address with `--lan`) over exposing the port to the internet. A public tunnel is only for the
+authenticated remote-MCP path (`serve --http` + Bearer token) described in
+[docs/remote-phone.md](docs/remote-phone.md) — never tunnel this local UI. The token in the URL is a secret,
 don't share it. Reading never marks anything read,
 and every send goes through a preview and an explicit approval click, then
 the same rate-limit / abuse-cooldown guard as the MCP tools. Scheduled
