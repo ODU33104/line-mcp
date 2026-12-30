@@ -49,7 +49,7 @@ Once it's connected, just talk to Claude:
 - 🗞️ **Summaries, not dumps.** `line_unread_summary`, `line_digest` (recent messages grouped by chat) and `line_important` (likely-important messages ranked with reasons) — built for "what did I miss?" checks; none of them marks anything read.
 - 🧠 **Smart helpers.** `line_reply_context` (unanswered tail + open questions + suggested reply angles, for drafting), `line_extract_schedule` (今日/明日/来週◯曜/M月D日 + times resolved for calendar registration candidates), `line_reminders` (deadline/action wording with due dates), `line_unanswered` (reply-overdue chats) and local contact notes (`line_note_*`, mode `600`). Heuristic and read-only; nothing is sent or registered automatically.
 - ⏰ **Scheduled sends & templates.** Preview before sending, schedule a message for later (local queue, mode `600`; fires while the server runs or via `line-mcp outbox run-due`), and reuse templates with `{placeholders}`.
-- 📱 **Phone-first in Muse.** Most people use LINE only on their phone, so the main path for Muse users is a LINE-style Space (「LINE司令塔」) opened inside the Muse app on the phone — no PC browser needed. Ask Muse to build it after setup; see [docs/muse-setup.md](docs/muse-setup.md). The PC local UI below is a secondary aid.
+- 📱 **Phone-first, UI bundled in the server (MCP Apps).** Most people use LINE only on their phone, so the LINE-style dashboard ships *inside* this server as an MCP Apps resource (`ui://line/dashboard`, SEP-1865 / `io.modelcontextprotocol/ui`). On a host that supports MCP Apps, calling `line_dashboard` renders the phone UI right in the chat — unread summary, important messages, chat list, conversation view, preview-then-approve replies — with nothing for each user to build or host. Hosts without MCP Apps support get the same data as structured/text results. The PC local UI below is a secondary aid.
 - 🖥️ **LINE-style local UI (secondary, PC aid).** `line-mcp ui` opens a chat-list / conversation view with unread badges, unread & important summaries, preview-then-approve sending, scheduled sends and templates — on `127.0.0.1` by default, behind a one-time token URL (`--lan` opts in to opening it from a phone on the same Wi-Fi while the PC runs it). Responsive for narrow windows; reads never mark anything read.
 - 🔑 **Login from the chat.** When the session expires, Claude shows the QR code right in the conversation.
 - 🛡️ **Careful by default.** About 4 requests per second, at most 10 outgoing actions per minute, key caching, and secrets stored `600`.
@@ -82,14 +82,15 @@ and scheduled-check wording. Generic per-client config snippets are in
 [docs/mcp-clients.md](docs/mcp-clients.md).
 
 **Phone-first (the main path for most people):** most people use LINE only
-on their phone and will not open a PC browser to check messages. So for Muse
-users the primary UI is a LINE-style Space (「LINE司令塔」) that opens inside
-the Muse app on the phone. After the setup above, ask Muse in chat to
-build that Space (unread / important summaries, reply drafts, scheduled
-sends, templates) on top of this connector. Periodic checks surface only
-important messages, and every send still needs your explicit approval of the
-exact text. Running `line-mcp ui --lan` on a PC is only a secondary aid for
-when a PC is already on — it is not the main way to use this.
+on their phone and will not open a PC browser to check messages. The UI is
+therefore bundled in this server as an MCP Apps resource
+(`ui://line/dashboard`): on an MCP-Apps-capable host, just ask for
+`line_dashboard` (「LINEのダッシュボード開いて」) and the LINE-style phone UI
+renders inside the chat — nobody has to build their own UI. Periodic checks
+surface only important messages, and every send still needs your explicit
+approval of the exact text (the UI enforces preview → approve → send).
+Running `line-mcp ui --lan` on a PC is only a secondary aid for when a PC is
+already on.
 
 To target specific apps later:
 
@@ -161,7 +162,7 @@ GUI apps start servers with a minimal `PATH`. If yours can't find `uvx`, use its
 
 ## Local UI (secondary — PC aid)
 
-The phone-first main path is the Muse Space above. This local UI is a
+The phone-first main path is the bundled MCP Apps dashboard above. This local UI is a
 secondary aid for when you are already at a PC. Prefer clicking to asking?
 After logging in:
 
@@ -208,6 +209,7 @@ Read tools carry `readOnlyHint`, so clients can auto-approve them. Everything th
 | `line_sync_history(chat_id, max_messages?)` | Pull a chat's history into the store so search covers it |
 | `line_new_messages(since_minutes?, chat_id?, include_mine?)` | What arrived recently |
 | `line_unread_summary(limit?)` | One-glance unread summary: totals, per-chat count / last sender / preview (marks nothing read) |
+| `line_dashboard(chat_limit?, important_since_minutes?)` | Unread + important + recent chats in one result; on MCP Apps hosts renders the bundled LINE-style phone UI (`ui://line/dashboard`) in the chat (marks nothing read) |
 | `line_digest(since_minutes?, samples_per_chat?)` | Recent messages grouped by chat with counts, senders and samples — for morning/periodic summaries |
 | `line_important(since_minutes?, limit?, min_score?)` | Likely-important messages ranked by a transparent keyword heuristic (urgent/deadline/reply/schedule/…), with reasons |
 | `line_reply_context(chat_id, count?)` | Reply-drafting material: recent thread, unanswered tail, open questions/requests, contact note, suggested angles (generates/sends nothing) |

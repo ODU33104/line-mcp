@@ -18,6 +18,7 @@ import anyio
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ImageContent, TextContent, ToolAnnotations
 
+from . import app_ui as AU
 from . import client as C
 from . import insights as I
 from . import notes as N
@@ -136,7 +137,7 @@ def _friendly_errors(fn):
     return wrapper
 
 
-def tool(annotations: ToolAnnotations, *, guard: bool = False):
+def tool(annotations: ToolAnnotations, *, guard: bool = False, meta: dict | None = None):
     """Register a sync function as an MCP tool that runs in a worker thread, so
     a slow call (search, history sync, waiting) never blocks the others."""
 
@@ -150,7 +151,7 @@ def tool(annotations: ToolAnnotations, *, guard: bool = False):
             return await anyio.to_thread.run_sync(functools.partial(safe, *args, **kwargs))
 
         runner.sync = safe  # direct (blocking) access for scripts/tests
-        mcp.tool(annotations=annotations)(runner)
+        mcp.tool(annotations=annotations, meta=meta)(runner)
         return runner
 
     return deco
@@ -392,6 +393,43 @@ def line_unread_summary(limit: int = 20) -> dict:
     """One-glance unread summary: how many chats/messages are unread, and per chat the count, last sender, time and preview, most unread first. For periodic checks; marks nothing read."""
     chats = C.chats_to_list(C.get_api(), limit=100)
     return I.unread_summary(chats, limit=_clamp(limit, 1, 100))
+
+
+@mcp.resource(
+    AU.DASHBOARD_URI,
+    name="line-dashboard",
+    title="LINE司令塔",
+    description="LINE-style phone dashboard (MCP Apps / SEP-1865). Rendered by "
+    "hosts supporting io.modelcontextprotocol/ui; other hosts ignore it.",
+    mime_type=AU.DASHBOARD_MIME,
+    meta=AU.DASHBOARD_RESOURCE_META,
+)
+def line_dashboard_ui() -> str:
+    """The bundled MCP Apps UI document. Self-contained HTML, no external
+    resources; it talks to the host over postMessage and calls this server's
+    tools (reads never mark read; sends need preview + explicit approval)."""
+    return AU.DASHBOARD_HTML
+
+
+@tool(READ, meta=AU.DASHBOARD_TOOL_META)
+def line_dashboard(chat_limit: int = 30, important_since_minutes: int = 1440) -> dict:
+    """Open the LINE dashboard: unread summary, likely-important messages and recent chats in one result. On MCP Apps hosts (io.modelcontextprotocol/ui) this renders as a LINE-style phone UI inside the chat — nothing to build or host; the user can read chats and reply there (preview + explicit approval before any send). On other hosts the same data returns as structured/text. Marks nothing read."""
+    chats = C.chats_to_list(C.get_api(), limit=100)
+    out: dict = {
+        "unread": I.unread_summary(chats, limit=20),
+        "chats": chats[: _clamp(chat_limit, 1, 100)],
+        "marks_read": False,
+    }
+    try:
+        hits, capped = _recent_from_store(important_since_minutes, include_mine=False)
+        important = I.important(hits, limit=20, min_score=2)
+        important["since_minutes"] = _clamp(important_since_minutes, 1, 60 * 24 * 30)
+        important["scan_capped"] = capped
+        out["important"] = important
+    except Exception as exc:  # store disabled etc: dashboard still useful
+        out["important"] = {"candidates": [], "total_candidates": 0, "marks_read": False}
+        out["important_error"] = str(exc)
+    return out
 
 
 @tool(READ)

@@ -84,3 +84,15 @@ args = ["--from", "git+https://github.com/itsloukman/line-mcp", "line-mcp", "ser
 ## 接続確認
 
 登録後、クライアントを再起動して `line_whoami`（プロフィール・E2EE状態）と `line_chats(limit=10)`（最近のチャット・未読数）が返ることを確認する。読み取りでは既読は付かない。
+
+## スマホUI（MCP Apps同梱）
+
+LINE調UIはサーバー自体に同梱されている（MCP Apps / SEP-1865、`io.modelcontextprotocol/ui`）。
+`line_dashboard` ツールに `_meta.ui.resourceUri = ui://line/dashboard` が付き、
+UI本体は `text/html;profile=mcp-app` のリソースとして配信される。
+
+- MCP Apps対応ホスト（スマホのAIアプリ含む）では、チャットで「LINEのダッシュボード開いて」と
+  頼むだけで、チャット内にUIが描画される。各自がUIを作ったりホスティングしたりする必要はない。
+- UI内では未読要約・大切そうなメッセージ・チャット一覧・会話表示ができ、返信は
+  プレビュー→画面での明示承認→送信。読み取りで既読は付かない。
+- 未対応ホストでは同じデータがテキスト／構造化結果で返る（後方互換）。
