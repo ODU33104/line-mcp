@@ -63,7 +63,7 @@ CONNECTOR_MD = """\
 
 ### 読み取りツール
 
-`line_whoami`、`line_chats(limit)`、`line_read(chat_id, count)`、`line_get_chat`、`line_contact_chats`、`line_last_interaction`、`line_message_context`、`line_search_messages(query)`、`line_sync_history`、`line_new_messages(since_minutes)`、`line_unread_summary`、`line_digest(since_minutes)`、`line_important(since_minutes)`、`line_wait_for_message`、`line_read_receipts`、`line_find_contact`、`line_groups`、`line_group_members`、`line_get_image`、`line_download_media`、`line_preview_send`、`line_scheduled_list`、`line_template_list`
+`line_whoami`、`line_chats(limit)`、`line_read(chat_id, count)`、`line_get_chat`、`line_contact_chats`、`line_last_interaction`、`line_message_context`、`line_search_messages(query)`、`line_sync_history`、`line_new_messages(since_minutes)`、`line_unread_summary`、`line_digest(since_minutes)`、`line_important(since_minutes)`、`line_reply_context(chat_id)`、`line_extract_schedule(since_minutes)`、`line_reminders(since_minutes)`、`line_unanswered(min_age_hours)`、`line_note_get`、`line_note_list`、`line_wait_for_message`、`line_read_receipts`、`line_find_contact`、`line_groups`、`line_group_members`、`line_get_image`、`line_download_media`、`line_preview_send`、`line_scheduled_list`、`line_template_list`
 
 ### 送信系ツール（要・明示承認）
 

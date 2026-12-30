@@ -47,7 +47,9 @@ Once it's connected, just talk to Claude:
 - ✍️ **Acting as you.** Text, replies, photos, videos, files, voice messages, stickers, reactions, unsend and mark-read. All of these are flagged as write tools, so your client asks before using them.
 - 👀 **Read receipts.** Who has read what, and when.
 - 🗞️ **Summaries, not dumps.** `line_unread_summary`, `line_digest` (recent messages grouped by chat) and `line_important` (likely-important messages ranked with reasons) — built for "what did I miss?" checks; none of them marks anything read.
+- 🧠 **Smart helpers.** `line_reply_context` (unanswered tail + open questions + suggested reply angles, for drafting), `line_extract_schedule` (今日/明日/来週◯曜/M月D日 + times resolved for calendar registration candidates), `line_reminders` (deadline/action wording with due dates), `line_unanswered` (reply-overdue chats) and local contact notes (`line_note_*`, mode `600`). Heuristic and read-only; nothing is sent or registered automatically.
 - ⏰ **Scheduled sends & templates.** Preview before sending, schedule a message for later (local queue, mode `600`; fires while the server runs or via `line-mcp outbox run-due`), and reuse templates with `{placeholders}`.
+- 🖥️ **LINE-style local UI.** `line-mcp ui` opens a chat-list / conversation view with unread badges, unread & important summaries, preview-then-approve sending, scheduled sends and templates — on `127.0.0.1` by default, behind a one-time token URL (`--lan` opts in to opening it from a phone on the same Wi-Fi). Responsive for narrow windows; reads never mark anything read.
 - 🔑 **Login from the chat.** When the session expires, Claude shows the QR code right in the conversation.
 - 🛡️ **Careful by default.** About 4 requests per second, at most 10 outgoing actions per minute, key caching, and secrets stored `600`.
 
@@ -146,6 +148,35 @@ GUI apps start servers with a minimal `PATH`. If yours can't find `uvx`, use its
 > [!NOTE]
 > **Why isn't this a "custom connector"?** Custom connectors in the Claude app are *remote* servers you add by URL. line-mcp runs **locally on purpose**: your LINE login keys and decrypted messages never leave your computer. The one-click `.mcpb` extension (Option 1) is the local equivalent.
 
+## Local UI
+
+Prefer clicking to asking? After logging in:
+
+```bash
+line-mcp ui            # prints a one-time-token URL and opens your browser
+line-mcp ui --no-open  # just print the URL
+line-mcp ui --lan      # also serve on your LAN: prints a phone URL + QR
+```
+
+It serves a LINE-style page (chat list with unread badges, conversation
+bubbles, 未読・重要 summaries, scheduled sends, templates) on
+**`127.0.0.1` only by default** — open it in a browser on the same
+machine and nothing is exposed to the network. With `--lan` it also
+listens on your LAN so a phone on the same Wi-Fi can open it: scan the
+printed QR code with the phone camera. ⚠ Anyone on that network who
+learns the token URL can read your chats and (after the in-page
+approval) send as you, over plain HTTP — only use it on a network you
+trust, never share the URL, and stop it with Ctrl+C when done. For
+access from outside your home, prefer a private overlay such as
+[Tailscale](https://tailscale.com/) (then open the machine's Tailscale
+address with `--lan`) over exposing the port to the internet; a public
+tunnel (e.g. Cloudflare Tunnel) puts your LINE session behind a public
+URL and is **not** recommended. The token in the URL is a secret,
+don't share it. Reading never marks anything read,
+and every send goes through a preview and an explicit approval click, then
+the same rate-limit / abuse-cooldown guard as the MCP tools. Scheduled
+sends fire while the UI (or the MCP server) is running.
+
 ## Tools
 
 Read tools carry `readOnlyHint`, so clients can auto-approve them. Everything that acts as you is a write tool, so the client asks first. Tools run in worker threads, so a slow search or wait never blocks the others.
@@ -166,6 +197,11 @@ Read tools carry `readOnlyHint`, so clients can auto-approve them. Everything th
 | `line_unread_summary(limit?)` | One-glance unread summary: totals, per-chat count / last sender / preview (marks nothing read) |
 | `line_digest(since_minutes?, samples_per_chat?)` | Recent messages grouped by chat with counts, senders and samples — for morning/periodic summaries |
 | `line_important(since_minutes?, limit?, min_score?)` | Likely-important messages ranked by a transparent keyword heuristic (urgent/deadline/reply/schedule/…), with reasons |
+| `line_reply_context(chat_id, count?)` | Reply-drafting material: recent thread, unanswered tail, open questions/requests, contact note, suggested angles (generates/sends nothing) |
+| `line_extract_schedule(since_minutes?, limit?)` | Schedule/deadline candidates with 今日/明日/来週◯曜/M月D日 + H時M分 resolved against each message's time — for calendar (e.g. TimeTree) registration review |
+| `line_reminders(since_minutes?, limit?)` | Deadline/action candidates (明日までに, 期限, 忘れず…) with resolved due date + overdue flag |
+| `line_unanswered(min_age_hours?, limit?)` | Reply-overdue chats: last message from the other side and ageing, ranked by importance/unread/age |
+| `line_note_save(contact_key, note, name?)` · `line_note_get` · `line_note_list` · `line_note_delete` | Private local contact notes (mode `600`, never sent to LINE); surfaced by `line_reply_context` |
 | `line_wait_for_message(timeout_seconds?, chat_id?)` | Wait for the next incoming message |
 | `line_read_receipts(chat_id, message_id?)` | Who has read the chat, and up to where |
 | `line_find_contact` · `line_groups` · `line_group_members` | Contacts, groups and group members (with names) |

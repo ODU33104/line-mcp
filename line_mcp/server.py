@@ -20,7 +20,9 @@ from mcp.types import ImageContent, TextContent, ToolAnnotations
 
 from . import client as C
 from . import insights as I
+from . import notes as N
 from . import outbox as O
+from . import smart as SM
 from . import store as S
 
 mcp = FastMCP(
@@ -410,6 +412,73 @@ def line_important(since_minutes: int = 1440, limit: int = 20, min_score: int = 
     out["since_minutes"] = _clamp(since_minutes, 1, 60 * 24 * 30)
     out["scan_capped"] = capped
     return out
+
+
+@tool(READ)
+def line_reply_context(chat_id: str, count: int = 30) -> dict:
+    """Material for drafting a reply to a chat: recent thread, the unanswered incoming tail, open questions/requests, any saved contact note, and suggested reply angles. No reply text is generated or sent here — draft candidates, show them to the user, send only with explicit approval. Marks nothing read."""
+    chat_id = _require_chat(chat_id)
+    api = C.get_api()
+    msgs = C.messages_to_dicts(api, C.read_messages(api, chat_id, _clamp(count, 1, 100)))
+    note = N.get(chat_id)
+    return SM.reply_context(
+        msgs, chat_id=chat_id, chat_name=C.resolve_chat_name(chat_id),
+        contact_note=note.get("note") if note.get("found") else None)
+
+
+@tool(READ)
+def line_extract_schedule(since_minutes: int = 4320, limit: int = 20) -> dict:
+    """Schedule/deadline candidates from recent incoming messages: resolves 今日/明日/明後日/来週◯曜/M月D日 and H時M分/H:MM against each message's timestamp, with kind (event/deadline) and confidence. For review before registering in a calendar (e.g. TimeTree); nothing is registered automatically. Marks nothing read."""
+    hits, capped = _recent_from_store(since_minutes, include_mine=False)
+    out = SM.extract_schedule(hits, limit=_clamp(limit, 1, 100))
+    out["since_minutes"] = _clamp(since_minutes, 1, 60 * 24 * 30)
+    out["scan_capped"] = capped
+    return out
+
+
+@tool(READ)
+def line_reminders(since_minutes: int = 4320, limit: int = 20) -> dict:
+    """Reminder candidates: incoming messages with deadline/action wording (明日までに, 期限, 忘れず, 提出, 支払…), each with the resolved due date when parseable and an overdue flag, soonest due first. Heuristic; marks nothing read."""
+    hits, capped = _recent_from_store(since_minutes, include_mine=False)
+    out = SM.reminders(hits, limit=_clamp(limit, 1, 100))
+    out["since_minutes"] = _clamp(since_minutes, 1, 60 * 24 * 30)
+    out["scan_capped"] = capped
+    return out
+
+
+@tool(READ)
+def line_unanswered(min_age_hours: int = 4, limit: int = 20) -> dict:
+    """Reply-overdue warning: chats whose last message is from someone else and at least min_age_hours old, ranked by importance score, unread count and age. For catching 既読スルー/返信漏れ; marks nothing read."""
+    chats = C.chats_to_list(C.get_api(), limit=100)
+    return SM.unanswered(chats, min_age_hours=_clamp(min_age_hours, 0, 24 * 30),
+                         limit=_clamp(limit, 1, 100))
+
+
+# -- contact notes (local only) -------------------------------------------------
+
+
+@tool(LOCAL_WRITE)
+def line_note_save(contact_key: str, note: str, name: str = "") -> dict:
+    """Save a private local note about a contact/chat (who they are, what matters), keyed by mid/chat_id or a name. Stored only on this machine (mode 600), never sent to LINE. Surfaced by line_reply_context."""
+    return N.save(contact_key, note, name)
+
+
+@tool(READ)
+def line_note_get(contact_key: str) -> dict:
+    """Get the saved local note for a contact/chat key, if any."""
+    return N.get(contact_key)
+
+
+@tool(READ)
+def line_note_list() -> list[dict]:
+    """List all saved local contact notes."""
+    return N.list_all()
+
+
+@tool(LOCAL_WRITE)
+def line_note_delete(contact_key: str) -> dict:
+    """Delete a saved local contact note."""
+    return N.delete(contact_key)
 
 
 @tool(READ)

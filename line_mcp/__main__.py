@@ -101,6 +101,51 @@ def cmd_serve(args) -> int:
     return 0
 
 
+def cmd_ui(args) -> int:
+    """LINE-style web UI (one-time token; loopback unless --lan)."""
+    import webbrowser
+
+    from . import store
+    from .server import start_scheduler
+    from .ui import UiServer, print_qr
+
+    if store.get_store() is not None:
+        store.start_live_sync()
+    start_scheduler()  # scheduled sends fire while the UI runs
+    ui = UiServer(port=args.port, lan=args.lan)
+    url = ui.url
+    print(f"LINE UI: {url}")
+    if args.lan:
+        print("⚠ --lan: 同じWi-Fi内の端末から開けます。トークンURLを知る人は"
+              "誰でも閲覧・（画面承認で）送信できるため、URLを共有せず、"
+              "使い終わったら Ctrl+C で必ず止めてください。")
+        lan_url = ui.lan_url
+        if lan_url:
+            print(f"スマホで開くURL: {lan_url}")
+            print("スマホのカメラでこのQRを読み取ってください:")
+            if not print_qr(lan_url):
+                print("(QR表示には qrcode パッケージが必要です。URLを直接入力してください)")
+        else:
+            print("LANのIPアドレスを特定できませんでした。"
+                  "このマシンのIPアドレスを調べて "
+                  f"http://<IP>:{ui._server.server_address[1]}/?token=… の形で開いてください。")
+    else:
+        print("Open it in a browser on THIS machine (loopback only). "
+              "スマホから開く場合は line-mcp ui --lan を使ってください。")
+    print("Reads never mark anything read; sends need preview + explicit "
+          "approval in the page.")
+    print("Ctrl+C to stop. The token in the URL is a secret — don't share it.")
+    if not args.no_open:
+        webbrowser.open(url)
+    try:
+        ui.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        ui.close()
+    return 0
+
+
 def cmd_outbox(args) -> int:
     """Scheduled-send queue: list / run-due (for cron when serve isn't running)."""
     import json
@@ -280,6 +325,17 @@ def main() -> None:
                        help="serve a large-QR login page on 127.0.0.1 "
                             "(countdown + PIN; open on a separate screen)")
     sub.add_parser("serve", help="Run the MCP server over stdio")
+    ui = sub.add_parser(
+        "ui", help="LINE-style web UI (127.0.0.1 by default; --lan for phone)")
+    ui.add_argument("--port", type=int, default=0,
+                    help="port to bind on 127.0.0.1 (default: random)")
+    ui.add_argument("--no-open", action="store_true",
+                    help="don't open the browser automatically")
+    ui.add_argument("--lan", action="store_true",
+                    help="also serve on the LAN so a phone on the same "
+                         "Wi-Fi can open it (token URL + QR printed; "
+                         "anyone on the network with the URL can use it — "
+                         "stop with Ctrl+C when done)")
     outbox = sub.add_parser(
         "outbox", help="Scheduled-send queue (list / run-due); scheduled "
                        "messages only send while serve runs or run-due is called")
@@ -310,6 +366,8 @@ def main() -> None:
         sys.exit(cmd_setup_muse(args))
     if args.command == "setup":
         sys.exit(cmd_setup(args))
+    if args.command == "ui":
+        sys.exit(cmd_ui(args))
     if args.command == "outbox":
         sys.exit(cmd_outbox(args))
     if args.command in ("install", "uninstall"):
