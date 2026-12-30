@@ -59,7 +59,7 @@ Node・セッション権限・ログイン・E2EE鍵・ローカルストアを
 ## 6. 定期確認（cron）を作る場合
 
 - 頻度・対象・重要度の基準はユーザーの指定どおりにし、源ごとに分けて書く（例：LINEは朝・昼・夕、大切な新着だけ）。
-- cron 本文には具体的に書く：コネクタ文書のパス、起動コマンド、使うツール（`line_chats(limit=20)`、`line_new_messages`）、対象期間（目安12時間以内）、通知系公式アカウントの宣伝は除くこと。
+- cron 本文には具体的に書く：コネクタ文書のパス、起動コマンド、使うツール（`line_unread_summary`、`line_important`、必要なら `line_digest` / `line_read`）、対象期間（目安12時間以内）、通知系公式アカウントの宣伝は除くこと。
 - **接続・確認に失敗した場合は静かにせず、失敗したことをユーザーに知らせる**と明記する。
 - 最初の実行結果が実際にユーザーへ届くかまで確認してから「設定完了」と言う。何もなければ静かにする運用でも、初回は届くことの確認が要る。
 
@@ -69,7 +69,7 @@ cron 本文例：
 LINEを確認し、大切なことだけユーザーに短く伝える。何もなければ何も送らない。
 - コネクタ文書 ~/workspace/custom-connectors/custom.line/CONNECTOR.md を読む。
 - MCPサーバー ~/workspace/custom-connectors/custom.line/venv/bin/line-mcp serve を
-  stdioで起動し、line_chats(limit=20) と必要なら line_new_messages で、
+  stdioで起動し、line_unread_summary と line_important で大切そうなものを拾い、必要なら line_digest / line_read で、
   前回確認以降（目安12時間以内）の未読・大切そうな新着（返信要、予定、
   家族・仕事に関わるもの）を確認する。読み取りのみ、既読を付けない、送信しない。
   通知系公式アカウントの宣伝は除く。

@@ -46,6 +46,8 @@ Once it's connected, just talk to Claude:
 - ⚡ **Real time.** Subscribes to LINE's operation stream (like the Chrome extension does) for new messages, unsends and read notices, and catches up after a restart.
 - ✍️ **Acting as you.** Text, replies, photos, videos, files, voice messages, stickers, reactions, unsend and mark-read. All of these are flagged as write tools, so your client asks before using them.
 - 👀 **Read receipts.** Who has read what, and when.
+- 🗞️ **Summaries, not dumps.** `line_unread_summary`, `line_digest` (recent messages grouped by chat) and `line_important` (likely-important messages ranked with reasons) — built for "what did I miss?" checks; none of them marks anything read.
+- ⏰ **Scheduled sends & templates.** Preview before sending, schedule a message for later (local queue, mode `600`; fires while the server runs or via `line-mcp outbox run-due`), and reuse templates with `{placeholders}`.
 - 🔑 **Login from the chat.** When the session expires, Claude shows the QR code right in the conversation.
 - 🛡️ **Careful by default.** About 4 requests per second, at most 10 outgoing actions per minute, key caching, and secrets stored `600`.
 
@@ -149,7 +151,7 @@ GUI apps start servers with a minimal `PATH`. If yours can't find `uvx`, use its
 Read tools carry `readOnlyHint`, so clients can auto-approve them. Everything that acts as you is a write tool, so the client asks first. Tools run in worker threads, so a slow search or wait never blocks the others.
 
 <details>
-<summary><b>Reading</b> (17 tools)</summary>
+<summary><b>Reading</b> (20 tools)</summary>
 
 | Tool | What it does |
 |---|---|
@@ -161,6 +163,9 @@ Read tools carry `readOnlyHint`, so clients can auto-approve them. Everything th
 | `line_search_messages(query, chat_id?, limit?)` | Substring search over everything stored, newest first |
 | `line_sync_history(chat_id, max_messages?)` | Pull a chat's history into the store so search covers it |
 | `line_new_messages(since_minutes?, chat_id?, include_mine?)` | What arrived recently |
+| `line_unread_summary(limit?)` | One-glance unread summary: totals, per-chat count / last sender / preview (marks nothing read) |
+| `line_digest(since_minutes?, samples_per_chat?)` | Recent messages grouped by chat with counts, senders and samples — for morning/periodic summaries |
+| `line_important(since_minutes?, limit?, min_score?)` | Likely-important messages ranked by a transparent keyword heuristic (urgent/deadline/reply/schedule/…), with reasons |
 | `line_wait_for_message(timeout_seconds?, chat_id?)` | Wait for the next incoming message |
 | `line_read_receipts(chat_id, message_id?)` | Who has read the chat, and up to where |
 | `line_find_contact` · `line_groups` · `line_group_members` | Contacts, groups and group members (with names) |
@@ -169,7 +174,7 @@ Read tools carry `readOnlyHint`, so clients can auto-approve them. Everything th
 </details>
 
 <details>
-<summary><b>Acting as you</b> (8 tools, all require your approval; at most 10 per minute)</summary>
+<summary><b>Acting as you</b> (write tools require your approval; at most 10 outgoing actions per minute)</summary>
 
 | Tool | What it does |
 |---|---|
@@ -180,6 +185,11 @@ Read tools carry `readOnlyHint`, so clients can auto-approve them. Everything th
 | `line_react` · `line_unreact` | 👍 nice · ❤️ love · 😆 fun · 😮 amazing · 😢 sad · 😱 omg |
 | `line_unsend(message_id)` | Recall one of your messages for everyone |
 | `line_mark_read(chat_id)` | Mark a chat read. **This sends read receipts** |
+| `line_preview_send(chat_id, text)` | Preview destination/text/warnings — sends nothing (read tool) |
+| `line_schedule_send(chat_id, text, send_at? / delay_minutes?)` | Schedule a send (max 30 days). Local queue `~/.line-mcp/outbox.json` (mode `600`); fires only while the server runs or via `line-mcp outbox run-due`, through the same safety guard |
+| `line_scheduled_list(status?)` · `line_scheduled_cancel(item_id)` · `line_scheduled_run_due()` | Inspect / cancel / flush the scheduled-send queue |
+| `line_template_save(name, text)` · `line_template_list()` · `line_template_delete(name)` | Reusable templates with `{placeholders}`, stored locally (mode `600`) |
+| `line_send_template(chat_id, name, variables?)` | Send a template with placeholders filled in |
 </details>
 
 <details>

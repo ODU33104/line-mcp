@@ -63,11 +63,11 @@ CONNECTOR_MD = """\
 
 ### 読み取りツール
 
-`line_whoami`、`line_chats(limit)`、`line_read(chat_id, count)`、`line_get_chat`、`line_contact_chats`、`line_last_interaction`、`line_message_context`、`line_search_messages(query)`、`line_sync_history`、`line_new_messages(since_minutes)`、`line_wait_for_message`、`line_read_receipts`、`line_find_contact`、`line_groups`、`line_group_members`、`line_get_image`、`line_download_media`
+`line_whoami`、`line_chats(limit)`、`line_read(chat_id, count)`、`line_get_chat`、`line_contact_chats`、`line_last_interaction`、`line_message_context`、`line_search_messages(query)`、`line_sync_history`、`line_new_messages(since_minutes)`、`line_unread_summary`、`line_digest(since_minutes)`、`line_important(since_minutes)`、`line_wait_for_message`、`line_read_receipts`、`line_find_contact`、`line_groups`、`line_group_members`、`line_get_image`、`line_download_media`、`line_preview_send`、`line_scheduled_list`、`line_template_list`
 
 ### 送信系ツール（要・明示承認）
 
-`line_send`、`line_send_file`、`line_send_voice`、`line_send_sticker`、`line_react`、`line_unreact`、`line_unsend`、`line_mark_read`
+`line_send`、`line_send_file`、`line_send_voice`、`line_send_sticker`、`line_react`、`line_unreact`、`line_unsend`、`line_mark_read`、`line_schedule_send`、`line_scheduled_run_due`、`line_send_template`（予約送信はサーバー起動中または `line-mcp outbox run-due` 実行時のみ送信される。停止中は送れない）
 
 ### ログイン系ツール
 

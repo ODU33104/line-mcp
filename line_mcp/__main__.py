@@ -92,12 +92,29 @@ def cmd_setup_muse(args) -> int:
 
 def cmd_serve(args) -> int:
     from . import store
-    from .server import mcp
+    from .server import mcp, start_scheduler
 
     if store.get_store() is not None:
         store.start_live_sync()
+    start_scheduler()  # scheduled sends fire while the server runs
     mcp.run()
     return 0
+
+
+def cmd_outbox(args) -> int:
+    """Scheduled-send queue: list / run-due (for cron when serve isn't running)."""
+    import json
+
+    from . import outbox as O
+
+    if args.action == "list":
+        print(json.dumps(O.list_items(), ensure_ascii=False, indent=1))
+        return 0
+    from .server import _friendly_errors, _guarded_send
+
+    result = _friendly_errors(lambda: O.run_due(_guarded_send))()
+    print(json.dumps(result, ensure_ascii=False))
+    return 1 if result.get("failed") else 0
 
 
 def cmd_doctor(args) -> int:
@@ -263,6 +280,10 @@ def main() -> None:
                        help="serve a large-QR login page on 127.0.0.1 "
                             "(countdown + PIN; open on a separate screen)")
     sub.add_parser("serve", help="Run the MCP server over stdio")
+    outbox = sub.add_parser(
+        "outbox", help="Scheduled-send queue (list / run-due); scheduled "
+                       "messages only send while serve runs or run-due is called")
+    outbox.add_argument("action", choices=["list", "run-due"])
     sub.add_parser("doctor", help="Check Node.js, the session and E2EE keys")
     muse = sub.add_parser("setup-muse",
                           help="Register the Muse custom connector "
@@ -289,6 +310,8 @@ def main() -> None:
         sys.exit(cmd_setup_muse(args))
     if args.command == "setup":
         sys.exit(cmd_setup(args))
+    if args.command == "outbox":
+        sys.exit(cmd_outbox(args))
     if args.command in ("install", "uninstall"):
         args.remove = args.command == "uninstall"
         sys.exit(cmd_install(args))

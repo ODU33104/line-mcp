@@ -862,6 +862,7 @@ def chats_to_list(api: OkLine, limit: int = 30) -> list[dict]:
             item["last_message"] = {
                 "text": text if len(text) <= 120 else text[:117] + "...",
                 "from_me": d["from_me"],
+                "sender_name": d.get("sender_name"),
                 "time": d["time"],
             }
         out.append(item)

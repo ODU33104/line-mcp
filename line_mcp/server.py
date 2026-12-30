@@ -19,6 +19,8 @@ from mcp.server.fastmcp import FastMCP
 from mcp.types import ImageContent, TextContent, ToolAnnotations
 
 from . import client as C
+from . import insights as I
+from . import outbox as O
 from . import store as S
 
 mcp = FastMCP(
@@ -370,6 +372,46 @@ def line_new_messages(since_minutes: int = 60, chat_id: str = "", include_mine: 
     return hits
 
 
+def _recent_from_store(since_minutes: int, include_mine: bool, cap: int = 500) -> tuple[list, bool]:
+    """Recent stored messages (oldest first) + whether the cap was hit."""
+    store = S.get_store()
+    if store is None:
+        raise RuntimeError("the local store is disabled (LINE_MCP_STORE=off)")
+    S.start_live_sync()
+    since_ms = int((time.time() - _clamp(since_minutes, 1, 60 * 24 * 30) * 60) * 1000)
+    hits = store.since(since_ms, include_mine=include_mine, limit=cap)
+    for h in hits:
+        h["chat_name"] = C.resolve_chat_name(h["chat_id"])
+    return hits, len(hits) >= cap
+
+
+@tool(READ)
+def line_unread_summary(limit: int = 20) -> dict:
+    """One-glance unread summary: how many chats/messages are unread, and per chat the count, last sender, time and preview, most unread first. For periodic checks; marks nothing read."""
+    chats = C.chats_to_list(C.get_api(), limit=100)
+    return I.unread_summary(chats, limit=_clamp(limit, 1, 100))
+
+
+@tool(READ)
+def line_digest(since_minutes: int = 720, samples_per_chat: int = 3, include_mine: bool = False) -> dict:
+    """Digest of recent messages grouped by chat (count, senders, newest samples), for a morning/periodic summary without dumping every message. From the live sync + local store; marks nothing read. Open a chat with line_read for full text."""
+    hits, capped = _recent_from_store(since_minutes, include_mine)
+    out = I.digest(hits, samples_per_chat=_clamp(samples_per_chat, 1, 10))
+    out["since_minutes"] = _clamp(since_minutes, 1, 60 * 24 * 30)
+    out["scan_capped"] = capped
+    return out
+
+
+@tool(READ)
+def line_important(since_minutes: int = 1440, limit: int = 20, min_score: int = 2) -> dict:
+    """Likely-important incoming messages from the last since_minutes, ranked by a transparent keyword heuristic (urgent/deadline/reply/schedule/question/money/change, Japanese + English) with the reasons for each hit. Candidates, not a verdict; marks nothing read."""
+    hits, capped = _recent_from_store(since_minutes, include_mine=False)
+    out = I.important(hits, limit=_clamp(limit, 1, 100), min_score=_clamp(min_score, 1, 10))
+    out["since_minutes"] = _clamp(since_minutes, 1, 60 * 24 * 30)
+    out["scan_capped"] = capped
+    return out
+
+
 @tool(READ)
 def line_wait_for_message(timeout_seconds: int = 60, chat_id: str = "") -> list:
     """Wait (up to timeout_seconds, max 600) for the next incoming message — in any chat, or only chat_id — and return it. Returns [] on timeout. Uses the live operation stream."""
@@ -466,6 +508,104 @@ def line_group_members(chat_id: str) -> dict:
         "members": [{"mid": m, "name": names.get(m), "is_me": m == me} for m in members],
         "invitees": [{"mid": m, "name": names.get(m)} for m in invitees],
     }
+
+
+# -- preview / scheduled sends / templates -------------------------------------
+#
+# Scheduled sends wait in a local queue (mode 600) and go out through the
+# same guarded path as line_send. They only fire while this server is
+# running (background thread below) or when `line-mcp outbox run-due` runs;
+# nothing is sent while the machine/server is off.
+
+
+def _guarded_send(chat_id: str, text: str) -> dict:
+    _send_guard()
+    return _sent(C.get_api().send_text(chat_id, text))
+
+
+_scheduler_started = False
+
+
+def start_scheduler() -> None:
+    global _scheduler_started
+    if _scheduler_started:
+        return
+    _scheduler_started = True
+
+    def loop() -> None:
+        while True:
+            time.sleep(30)
+            try:
+                if O.due_items():
+                    _friendly_errors(lambda: O.run_due(_guarded_send))()
+            except Exception:
+                pass  # failures are recorded on the item; never crash the server
+
+    threading.Thread(name="line-mcp-outbox", daemon=True, target=loop).start()
+
+
+@tool(READ)
+def line_preview_send(chat_id: str, text: str) -> dict:
+    """Preview a send without sending: resolved destination name, exact text, length and warnings (empty/long/URL). Show this to the user before asking approval for line_send."""
+    chat_id = _require_chat(chat_id)
+    return O.preview(chat_id, C.resolve_chat_name(chat_id), text)
+
+
+@tool(LOCAL_WRITE)
+def line_schedule_send(chat_id: str, text: str, send_at: str = "", delay_minutes: int = 0) -> dict:
+    """Schedule a text message for later (send_at ISO 8601, or delay_minutes; max 30 days). Stored locally (mode 600) and sent through the same safety guard as line_send — but only while this server is running or `line-mcp outbox run-due` is run; if the machine is off at the due time it sends late, not on time. Only schedule with the user's explicit approval of the exact text, destination and time."""
+    chat_id = _require_chat(chat_id)
+    if not str(text or "").strip():
+        raise ValueError("text must not be empty")
+    send_at_ms = O.parse_send_at(send_at, delay_minutes)
+    start_scheduler()
+    item = O.schedule(chat_id, text, send_at_ms, chat_name=C.resolve_chat_name(chat_id))
+    return {**item, "note": "Sends only while the line-mcp server is running "
+            "(or via `line-mcp outbox run-due`). Cancel with line_scheduled_cancel."}
+
+
+@tool(READ)
+def line_scheduled_list(status: str = "") -> list[dict]:
+    """List scheduled sends (pending/sent/cancelled/failed), soonest first. Pass status to filter."""
+    return O.list_items(status.strip())
+
+
+@tool(LOCAL_WRITE)
+def line_scheduled_cancel(item_id: str) -> dict:
+    """Cancel a pending scheduled send by its id (from line_schedule_send / line_scheduled_list)."""
+    return O.cancel(str(item_id or "").strip())
+
+
+@tool(SEND, guard=False)
+def line_scheduled_run_due() -> dict:
+    """Send every scheduled message whose time has come, now, through the same rate-limit/abuse guard as line_send. Stops at the first failure. Normally the server's background thread does this every 30s."""
+    return O.run_due(_guarded_send)
+
+
+@tool(LOCAL_WRITE)
+def line_template_save(name: str, text: str) -> dict:
+    """Save a reusable message template locally (mode 600). Use {placeholder} for variables filled in at send time, e.g. "お疲れさまです。{date}の{time}に集合お願いします"."""
+    return O.template_save(name, text)
+
+
+@tool(READ)
+def line_template_list() -> list[dict]:
+    """List saved message templates with their placeholders."""
+    return O.template_list()
+
+
+@tool(LOCAL_WRITE)
+def line_template_delete(name: str) -> dict:
+    """Delete a saved message template by name."""
+    return O.template_delete(str(name or "").strip())
+
+
+@tool(SEND, guard=True)
+def line_send_template(chat_id: str, name: str, variables: dict | None = None) -> dict:
+    """Send a saved template as the user, filling {placeholders} from variables. Preview the rendered text (line_preview_send) and only call with the user's explicit approval."""
+    chat_id = _require_chat(chat_id)
+    text = O.template_render(str(name or "").strip(), variables or {})
+    return {**_sent(C.get_api().send_text(chat_id, text)), "template": name, "text": text}
 
 
 # -- acting as the user (sends) ---------------------------------------------------
