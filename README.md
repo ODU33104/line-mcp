@@ -69,6 +69,13 @@ line-mcp setup
 
 `setup` checks Node, logs you in (QR in the terminal), detects your MCP apps and adds itself to the ones you choose. It supports **Claude Desktop, Claude Code, OpenAI Codex, Cursor, Windsurf, VS Code and Gemini CLI**. Existing config files are merged, never overwritten, and backed up as `*.bak-line-mcp`.
 
+**Using Muse?** Installing alone does not register the Muse custom
+connector, and scheduled checks then fail silently. Follow
+[docs/muse-setup.md](docs/muse-setup.md) — it covers login, connector
+registration (`line-mcp setup-muse`), search verification, a read-only test
+and scheduled-check wording. Generic per-client config snippets are in
+[docs/mcp-clients.md](docs/mcp-clients.md).
+
 To target specific apps later:
 
 ```bash
@@ -147,7 +154,7 @@ Read tools carry `readOnlyHint`, so clients can auto-approve them. Everything th
 | Tool | What it does |
 |---|---|
 | `line_whoami` | Profile, E2EE status, local store and live-sync status |
-| `line_chats(limit?)` | Recent chats with names, unread counts and a last-message preview |
+| `line_chats(limit?, unread_only?)` | Recent chats with names, unread counts and a last-message preview; `unread_only=true` lists only unread chats (marks nothing read) |
 | `line_read(chat_id, count?, before_message_id?)` | Messages, decrypted, oldest first. Pass the oldest id as `before_message_id` to page back |
 | `line_get_chat` · `line_contact_chats` · `line_last_interaction` | Chat info, find a DM, the latest message with a contact |
 | `line_message_context(chat_id, message_id, before?, after?)` | The messages around a specific message |
@@ -213,7 +220,8 @@ flowchart LR
 | `LINE_MCP_STORE` | `on` | `off` disables the local message store |
 | `LINE_MCP_DB` | `~/.line-mcp/messages.db` | Where the store lives |
 | `LINE_MCP_POLL_SECONDS` | `60` | How often the backup check runs |
-| `LINE_MAX_SENDS_PER_MIN` | `10` | Cap on outgoing actions |
+| `LINE_MAX_SENDS_PER_MIN` | `10` | Cap on outgoing actions (1–60; invalid values fall back to the default) |
+| `LINE_ABUSE_COOLDOWN_SECONDS` | `900` | How long outgoing actions pause after LINE signals EXCESSIVE_ACCESS / ABUSE_BLOCK |
 
 ## Troubleshooting
 
@@ -223,9 +231,12 @@ Run `line-mcp doctor` first. It checks Node, the session file and its permission
 |---|---|
 | *"Node.js not found"* | Install Node 18+, or set `LINE_NODE=/absolute/path/to/node` in the server's `env` |
 | *"LINE rejected the session"* | Ask Claude to log you in (`line_login_start`), or run `line-mcp login` |
+| *"アクセス制限 / rate-limited"* | LINE signalled EXCESSIVE_ACCESS or ABUSE_BLOCK. Outgoing actions pause automatically (default 15 min) — wait, then check with a read (`line_whoami`) before sending anything. Do not retry in a loop |
+| Session file corrupt | `line-mcp doctor` flags unreadable session JSON / wrong permissions / bad env values with the exact fix |
 | Messages show *"[encrypted message — could not decrypt]"* | The E2EE keys are missing or stale. Log in again |
 | *"only send stickers you own"* | LINE only allows stickers from packs in your collection |
-| The QR code expired | They last about 2 to 3 minutes. `login` keeps generating fresh ones for 10 minutes |
+| The QR code expired | They last about 2 to 3 minutes. `login` keeps generating fresh ones for 10 minutes. `line-mcp login --page` shows the QR large on a separate screen with a countdown and the PIN |
+| Muse scheduled checks find nothing | The custom connector probably isn't registered. Run `line-mcp setup-muse` and confirm connector search finds LINE — see [docs/muse-setup.md](docs/muse-setup.md) |
 
 ## Limits
 

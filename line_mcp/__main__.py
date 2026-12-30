@@ -8,11 +8,26 @@ import subprocess
 import sys
 
 
+LOGIN_GUIDANCE = """\
+LINE login — read this before the QR appears:
+  1. Show the QR on a SEPARATE screen (this computer / another display).
+     LINE blocks QR image import, and your phone cannot scan its own screen.
+  2. On your phone, open LINE -> Home -> QR scanner and scan directly.
+  3. Each QR lasts about 2-3 minutes; a fresh one appears automatically
+     (for up to 10 minutes), so do not rush or screenshot it.
+  4. After scanning, LINE may ask for a PIN — it is shown here / on the page.
+  5. Success = "Logged in as ..." below, then run `line-mcp doctor`.
+The QR is a login secret: it is deleted when login ends; never share it.
+"""
+
+
 def cmd_login(args) -> int:
     from okline.qrterm import print_qr
 
     from .client import session_path
     from .login import LoginFlow
+
+    print(LOGIN_GUIDANCE, flush=True)
 
     qr_path = os.path.join(os.path.dirname(session_path()), "qr.png")
     flow: LoginFlow
@@ -30,10 +45,20 @@ def cmd_login(args) -> int:
     def on_pin(pin: str) -> None:
         print(f"Enter this PIN on your phone when asked: {pin}", flush=True)
 
-    flow = LoginFlow(timeout=args.timeout, on_qr=on_qr, on_pin=on_pin)
+    timeout = max(60, min(3600, int(args.timeout or 600)))
+    flow = LoginFlow(timeout=timeout, on_qr=on_qr, on_pin=on_pin)
+    page = None
+    if getattr(args, "page", False):
+        from .login_page import LoginPageServer
+
+        page = LoginPageServer(flow)
+        print(f"Login page (open on a separate screen): {page.start()}", flush=True)
+        print("It shows the QR large, a countdown, and the PIN after scanning.", flush=True)
     try:
         ok = flow.run()
     finally:
+        if page is not None:
+            page.stop()
         if os.path.exists(qr_path):
             os.remove(qr_path)  # the QR is a login secret; don't leave it around
     if not ok:
@@ -44,6 +69,24 @@ def cmd_login(args) -> int:
     if not flow.e2ee_ready:
         print("Warning: E2EE keys were not captured; encrypted chats won't decrypt.")
     print(f"Session saved to {session_path()} (mode 600).")
+    print("Next: run `line-mcp doctor`, then connect your AI app "
+          "(`line-mcp setup`, or `line-mcp setup-muse` for Muse).")
+    return 0
+
+
+def cmd_setup_muse(args) -> int:
+    """Register the Muse custom connector (connector.yaml + CONNECTOR.md)."""
+    from .muse_connector import setup_muse_connector
+
+    try:
+        lines = setup_muse_connector(args.dir, force=args.force)
+    except RuntimeError as exc:
+        print(f"[FAIL] {exc}")
+        return 1
+    for line in lines:
+        print(line)
+    print("Next: in Muse, confirm connector search finds LINE (custom.line), "
+          "then run a read-only test (line_whoami / line_chats).")
     return 0
 
 
@@ -88,6 +131,27 @@ def cmd_doctor(args) -> int:
         return 1
     mode = os.stat(path).st_mode & 0o777
     report(mode & 0o077 == 0, f"Session file mode {oct(mode)}", f"chmod 600 {path}")
+    try:
+        import json
+        with open(path, encoding="utf-8") as f:
+            session = json.load(f)
+        report(isinstance(session, dict) and bool(session),
+               "Session file is readable JSON",
+               "Session file is corrupt — run `line-mcp login` again. / "
+               "セッションファイルが壊れています。再ログインしてください。")
+    except Exception as exc:
+        report(False, f"Session file is readable JSON ({exc})",
+               "Session file is corrupt — run `line-mcp login` again. / "
+               "セッションファイルが壊れています。再ログインしてください。")
+    for var in ("LINE_MAX_SENDS_PER_MIN", "LINE_MCP_POLL_SECONDS"):
+        raw = os.environ.get(var)
+        if raw:
+            try:
+                float(raw)
+                report(True, f"{var}={raw}")
+            except ValueError:
+                report(False, f"{var}={raw!r} is not a number",
+                       f"Fix or unset {var}; the server falls back to its default.")
 
     try:
         api = get_api()
@@ -101,10 +165,22 @@ def cmd_doctor(args) -> int:
     from . import store
 
     if store.enabled():
-        st = store.get_store()
-        print(f"[ok] Local message store {store.db_path()}: {st.stats()}")
+        try:
+            st = store.get_store()
+            db = store.db_path()
+            db_mode = os.stat(db).st_mode & 0o777 if os.path.exists(db) else 0
+            report(db_mode & 0o077 == 0, f"Local message store {db}: {st.stats()}",
+                   f"chmod 600 {db} (it holds decrypted message text)")
+        except Exception as exc:
+            report(False, f"Local message store unreadable: {exc}",
+                   "Check LINE_MCP_DB / disk space, or set LINE_MCP_STORE=off. / "
+                   "ローカルストアを読めません。保存先と空き容量を確認してください。")
     else:
         print("[--] Local message store disabled (LINE_MCP_STORE=off)")
+    print("All good." if ok else
+          "Fix the FAIL line(s) above, then run `line-mcp doctor` again. "
+          "Login help: `line-mcp login --page` shows the QR large on a "
+          "separate screen with a countdown and PIN.")
     return 0 if ok else 1
 
 
@@ -154,7 +230,7 @@ def cmd_setup(args) -> int:
         print(f"[ok] Already logged in ({session_path()})")
     else:
         print("\nStep 1 — log in to LINE (your phone stays logged in):")
-        login_args = argparse.Namespace(timeout=600, no_terminal_qr=False)
+        login_args = argparse.Namespace(timeout=600, no_terminal_qr=False, page=False)
         if cmd_login(login_args) != 0:
             return 1
     found = I.detected()
@@ -183,8 +259,19 @@ def main() -> None:
                        help="seconds to keep offering fresh QR codes (default 600)")
     login.add_argument("--no-terminal-qr", action="store_true",
                        help="don't draw the QR in the terminal (image file only)")
+    login.add_argument("--page", action="store_true",
+                       help="serve a large-QR login page on 127.0.0.1 "
+                            "(countdown + PIN; open on a separate screen)")
     sub.add_parser("serve", help="Run the MCP server over stdio")
     sub.add_parser("doctor", help="Check Node.js, the session and E2EE keys")
+    muse = sub.add_parser("setup-muse",
+                          help="Register the Muse custom connector "
+                               "(connector.yaml + CONNECTOR.md)")
+    muse.add_argument("--dir", default=None,
+                      help="connector directory "
+                           "(default ~/workspace/custom-connectors/custom.line)")
+    muse.add_argument("--force", action="store_true",
+                      help="overwrite registration files that differ")
     setup = sub.add_parser("setup", help="Guided first run: log in and connect your MCP apps")
     setup.add_argument("-y", "--yes", action="store_true", help="add to every detected client without asking")
     for name, helptext in (("install", "Add line-mcp to MCP clients"), ("uninstall", "Remove line-mcp from MCP clients")):
@@ -198,6 +285,8 @@ def main() -> None:
         sys.exit(cmd_login(args))
     if args.command == "doctor":
         sys.exit(cmd_doctor(args))
+    if args.command == "setup-muse":
+        sys.exit(cmd_setup_muse(args))
     if args.command == "setup":
         sys.exit(cmd_setup(args))
     if args.command in ("install", "uninstall"):

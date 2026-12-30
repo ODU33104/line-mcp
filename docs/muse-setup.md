@@ -1,0 +1,82 @@
+# Muse への導入手順（line-mcp）
+
+Muse に個人LINEを繋ぎ、「大切なメッセージを拾って伝える」読み取り中心の運用にするための一続きの手順。**clone／インストールだけでは Muse のコネクタ登録はされず、定期確認が「コネクタが見つからない」として静かに失敗する。** 手順4の登録と手順5の検索確認まで必ず行うこと。
+
+> **非公式ツール。** LY Corporation 非公認で、アカウント制限・停止のリスクがある。導入前にユーザーがリスクを理解し承認していること。既定は読み取り中心：送信・既読（`line_mark_read`）はユーザーの明示承認時のみ。
+
+## 1. 導入
+
+```bash
+mkdir -p ~/workspace/custom-connectors/custom.line
+cd ~/workspace/custom-connectors/custom.line
+git clone <このリポジトリのURL> line-mcp
+python3 -m venv venv
+venv/bin/pip install -e ./line-mcp
+```
+
+要件：Node.js 18+、Python 3.10+。
+
+## 2. ログイン（QR＋PIN）
+
+生成前にユーザーへ伝えること：
+
+- QRは**別画面**（PC等）に表示し、スマホのLINEカメラ（ホーム → QRスキャナー）で**直接**スキャンする。QR画像の読み取りはLINE側でブロックされ、同じスマホ画面のQRは読めない。
+- QRの有効期限は約2〜3分。切れても新しいQRが自動で出る（全体約10分）。慌てず、スクリーンショットもしない。
+- スキャン後、PIN入力を求められたら表示されたPINを入力する。
+- 成功の目印：`Logged in as ...` と表示され、手順3の `doctor` が全項目 ok。
+
+```bash
+~/workspace/custom-connectors/custom.line/venv/bin/line-mcp login --page
+```
+
+`--page` はQRを大きく表示するローカルページ（127.0.0.1のみ、ワンタイムトークン付きURL、期限カウントダウン・PIN表示付き）を出す。QR・PINはログイン秘密情報なので外部に置かず、共有しない。終了時にQR画像・ページは消える。
+
+## 3. 状態確認
+
+```bash
+~/workspace/custom-connectors/custom.line/venv/bin/line-mcp doctor
+```
+
+Node・セッション権限・ログイン・E2EE鍵・ローカルストアを確認する。FAIL があれば案内に従って直し、再度実行する。
+
+## 4. コネクタ登録（ここを飛ばすと定期確認が静かに失敗する）
+
+```bash
+~/workspace/custom-connectors/custom.line/venv/bin/line-mcp setup-muse
+```
+
+`~/workspace/custom-connectors/custom.line/` に `connector.yaml` と `CONNECTOR.md` を配置する（冪等。既存ファイルがテンプレートと異なる場合は上書きせず失敗するので、内容を確認してから `--force` を付ける）。リポジトリ内の `templates/muse/` が同じテンプレート、`scripts/setup-muse-connector.py` でも同じことができる。
+
+## 5. 検索確認と読み取りテスト
+
+- Muse のコネクタ検索で「LINE」が見つかり、`custom.line` として表示されることを確認する。見つからなければ手順4の配置先・ファイル名を見直す。
+- MCP stdio で `line_whoami` と `line_chats(limit=10)` を実行し、読み取りできること・既読が付かないことを確認する。
+
+```bash
+~/workspace/custom-connectors/custom.line/venv/bin/line-mcp serve   # MCP stdio
+```
+
+## 6. 定期確認（cron）を作る場合
+
+- 頻度・対象・重要度の基準はユーザーの指定どおりにし、源ごとに分けて書く（例：LINEは朝・昼・夕、大切な新着だけ）。
+- cron 本文には具体的に書く：コネクタ文書のパス、起動コマンド、使うツール（`line_chats(limit=20)`、`line_new_messages`）、対象期間（目安12時間以内）、通知系公式アカウントの宣伝は除くこと。
+- **接続・確認に失敗した場合は静かにせず、失敗したことをユーザーに知らせる**と明記する。
+- 最初の実行結果が実際にユーザーへ届くかまで確認してから「設定完了」と言う。何もなければ静かにする運用でも、初回は届くことの確認が要る。
+
+cron 本文例：
+
+```text
+LINEを確認し、大切なことだけユーザーに短く伝える。何もなければ何も送らない。
+- コネクタ文書 ~/workspace/custom-connectors/custom.line/CONNECTOR.md を読む。
+- MCPサーバー ~/workspace/custom-connectors/custom.line/venv/bin/line-mcp serve を
+  stdioで起動し、line_chats(limit=20) と必要なら line_new_messages で、
+  前回確認以降（目安12時間以内）の未読・大切そうな新着（返信要、予定、
+  家族・仕事に関わるもの）を確認する。読み取りのみ、既読を付けない、送信しない。
+  通知系公式アカウントの宣伝は除く。
+- 接続に失敗した場合は、失敗したことをユーザーに伝える（静かにしない）。
+```
+
+## 紹介するとき
+
+- 紹介文のURLは、改良が入ったブランチ／リリースを指すこと。改良前のトップページを渡すと、相手が同じ壁（コネクタ登録漏れ・ログイン画面）で詰まる。
+- 非公式であることとアカウント制限リスクを一文入れる。

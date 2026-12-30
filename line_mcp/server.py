@@ -41,14 +41,40 @@ MARK = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint
 
 # Outgoing actions per minute (sends, reactions, unsends). A runaway agent loop
 # spamming as the user is the fastest way to get an unofficial client banned.
-MAX_SENDS_PER_MIN = int(float(os.environ.get("LINE_MAX_SENDS_PER_MIN") or 10))
+def _env_int(name: str, default: int, lo: int, hi: int) -> int:
+    """Parse an int env var without crashing the server on a typo."""
+    try:
+        return max(lo, min(hi, int(float(os.environ.get(name) or default))))
+    except (TypeError, ValueError):
+        return default
+
+
+MAX_SENDS_PER_MIN = _env_int("LINE_MAX_SENDS_PER_MIN", 10, 1, 60)
+# After LINE says EXCESSIVE_ACCESS / ABUSE_BLOCK, stop all outgoing actions
+# for a while instead of retrying into a longer restriction.
+ABUSE_COOLDOWN_SECONDS = _env_int("LINE_ABUSE_COOLDOWN_SECONDS", 900, 60, 86400)
 _sends: collections.deque = collections.deque()
 _sends_lock = threading.Lock()
+_blocked_until = 0.0
+
+
+def _trip_abuse_cooldown() -> None:
+    global _blocked_until
+    with _sends_lock:
+        _blocked_until = max(_blocked_until, time.monotonic() + ABUSE_COOLDOWN_SECONDS)
 
 
 def _send_guard() -> None:
     now = time.monotonic()
     with _sends_lock:
+        if now < _blocked_until:
+            wait = int(_blocked_until - now) + 1
+            raise RuntimeError(
+                "LINEからのアクセス制限の兆候があったため、送信系の操作を一時停止しています"
+                f"（あと約{wait}秒）。アカウント保護のため、しばらく待ってから"
+                "1回だけ試してください。 / Outgoing actions are paused after a LINE "
+                f"rate-limit/abuse signal; retry once in ~{wait}s."
+            )
         while _sends and now - _sends[0] > 60:
             _sends.popleft()
         if len(_sends) >= MAX_SENDS_PER_MIN:
@@ -87,6 +113,15 @@ def _friendly_errors(fn):
                 "MCP client's PATH, set LINE_NODE=/path/to/node in the server's env."
             ) from exc
         except LineApiError as exc:
+            if exc.code in (4, 35):  # EXCESSIVE_ACCESS / ABUSE_BLOCK
+                _trip_abuse_cooldown()
+                raise RuntimeError(
+                    "LINEからアクセス制限の応答がありました（EXCESSIVE_ACCESS/ABUSE_BLOCK）。"
+                    "アカウント制限を避けるため、送信系の操作を一時停止します。"
+                    "しばらく待ってから、まず読み取り（line_whoami）で状態を確認してください。"
+                    f" / LINE rate-limited this client ({exc}); outgoing actions are "
+                    f"paused for ~{ABUSE_COOLDOWN_SECONDS}s. Do not retry in a loop."
+                ) from exc
             if exc.code == 32 and "sticker" in str(exc).lower():  # "not owned by the user"
                 raise RuntimeError(
                     "LINE only lets you send stickers you own (bought or downloaded "
@@ -125,10 +160,24 @@ def _sent(result) -> dict:
 
 
 def _local_file(path: str) -> str:
-    path = os.path.expanduser(path)
-    if not os.path.isfile(path):
-        raise FileNotFoundError(f"no such file: {path}")
+    path = os.path.expanduser(str(path or "").strip())
+    if not path or not os.path.isfile(path):
+        raise FileNotFoundError(f"no such file: {path or '(empty)'}")
     return path
+
+
+def _require_chat(chat_id: str) -> str:
+    chat_id = str(chat_id or "").strip()
+    if not chat_id:
+        raise ValueError("chat_id must not be empty — get one from line_chats first")
+    return chat_id
+
+
+def _require_id(value: str, label: str = "message_id") -> str:
+    value = str(value or "").strip()
+    if not value.isdigit():
+        raise ValueError(f"{label} must be numeric (got {value!r})")
+    return value
 
 
 # -- account ----------------------------------------------------------------------
@@ -196,14 +245,16 @@ def line_login_status() -> dict:
 
 
 @tool(READ)
-def line_chats(limit: int = 30) -> list[dict]:
-    """List recent chats (newest first): chat_id, resolved name, unread count and a last-message preview. Use chat_id with line_read/line_send."""
-    return C.chats_to_list(C.get_api(), limit=_clamp(limit, 1, 100))
+def line_chats(limit: int = 30, unread_only: bool = False) -> list[dict]:
+    """List recent chats (newest first): chat_id, resolved name, unread count and a last-message preview. Use chat_id with line_read/line_send. unread_only=true returns only chats with unread messages (does not mark anything read)."""
+    chats = C.chats_to_list(C.get_api(), limit=_clamp(limit, 1, 100))
+    return [c for c in chats if c.get("unread")] if unread_only else chats
 
 
 @tool(READ)
 def line_read(chat_id: str, count: int = 20, before_message_id: str = "") -> list[dict]:
     """Read messages from a chat (E2EE-decrypted), oldest first, with sender names. To scroll back, pass the id of the oldest message you have as before_message_id to get the page before it. Image messages have has_image=true — fetch them with line_get_image(message_id, chat_id)."""
+    chat_id = _require_chat(chat_id)
     api = C.get_api()
     msgs = C.read_messages(api, chat_id, _clamp(count, 1, 200), before_message_id or None)
     return C.messages_to_dicts(api, msgs)
@@ -212,6 +263,7 @@ def line_read(chat_id: str, count: int = 20, before_message_id: str = "") -> lis
 @tool(READ)
 def line_get_chat(chat_id: str) -> dict:
     """Get info about a chat: id, name, kind, unread count, last message id/time."""
+    chat_id = _require_chat(chat_id)
     api = C.get_api()
     box = C.find_box(api, chat_id)
     if not box:
@@ -259,7 +311,8 @@ _warmed = False
 def line_search_messages(query: str, chat_id: str = "", limit: int = 50) -> list:
     """Case-insensitive substring search (works for Thai/Japanese/…) over every message stored locally — everything read, synced (line_sync_history) or received live since the server started — newest first, with chat_id and chat_name. The first search per session also scans the 20 most recent chats. Pass chat_id to search one chat."""
     global _warmed
-    if not query.strip():
+    query = query.strip()
+    if not query:
         raise ValueError("query must not be empty")
     api = C.get_api()
     limit = _clamp(limit, 1, 200)
@@ -280,6 +333,7 @@ def line_search_messages(query: str, chat_id: str = "", limit: int = 50) -> list
 @tool(READ)
 def line_sync_history(chat_id: str, max_messages: int = 300) -> dict:
     """Page back through a chat's history (up to max_messages, max 2000) and store it locally so line_search_messages covers it. Returns how many messages were stored and how far back they go."""
+    chat_id = _require_chat(chat_id)
     api = C.get_api()
     if S.get_store() is None:
         raise RuntimeError("the local store is disabled (LINE_MCP_STORE=off)")
@@ -335,7 +389,7 @@ def line_wait_for_message(timeout_seconds: int = 60, chat_id: str = "") -> list:
 @tool(READ)
 def line_read_receipts(chat_id: str, message_id: str = "") -> dict:
     """Who has read a chat and up to which message/time. With message_id, also says whether each person has read that message (read_by)."""
-    return C.read_receipts(C.get_api(), chat_id, message_id or None)
+    return C.read_receipts(C.get_api(), _require_chat(chat_id), message_id or None)
 
 
 # -- media ---------------------------------------------------------------------------
@@ -365,12 +419,16 @@ def line_download_media(message_id: str, chat_id: str = "", save_dir: str = "", 
 
 
 @tool(READ)
-def line_find_contact(name: str) -> list[dict]:
+def line_find_contact(name: str, limit: int = 20) -> list[dict]:
     """Find contacts by name substring (case-insensitive; matches your nickname for them or their display name). Returns mid + displayName (mid doubles as chat_id for DMs)."""
-    needle = name.lower().strip()
+    needle = str(name or "").lower().strip()
+    if not needle:
+        raise ValueError("name must not be empty")
+    limit = _clamp(limit, 1, 100)
 
     def matches(contacts: dict) -> list[dict]:
-        return [{"mid": mid, "displayName": dn} for mid, dn in contacts.items() if needle in dn.lower()]
+        return [{"mid": mid, "displayName": dn} for mid, dn in contacts.items()
+                if needle in dn.lower()][:limit]
 
     hits = matches(C._name_cache()[0])
     return hits or matches(C._name_cache(refresh=True)[0])  # maybe a brand-new contact
@@ -386,6 +444,7 @@ def line_groups() -> list[dict]:
 @tool(READ)
 def line_group_members(chat_id: str) -> dict:
     """List a group's members (mid + name, including people who aren't your friends) and pending invitees."""
+    chat_id = _require_chat(chat_id)
     api = C.get_api()
     res = api.get_chats([chat_id], with_members=True, with_invitees=True)
     chats = res.get("chats") if isinstance(res, dict) else None
@@ -415,15 +474,19 @@ def line_group_members(chat_id: str) -> dict:
 @tool(SEND, guard=True)
 def line_send(chat_id: str, text: str, reply_to_message_id: str = "") -> dict:
     """Send a text message to a chat as the user (optionally as a reply to a message id). Only call with the user's explicit approval of the exact text."""
+    chat_id = _require_chat(chat_id)
+    if not str(text or "").strip():
+        raise ValueError("text must not be empty")
     api = C.get_api()
     if reply_to_message_id:
-        return _sent(api.reply_text(chat_id, text, str(reply_to_message_id)))
+        return _sent(api.reply_text(chat_id, text, _require_id(reply_to_message_id, "reply_to_message_id")))
     return _sent(api.send_text(chat_id, text))
 
 
 @tool(SEND, guard=True)
 def line_send_file(chat_id: str, file_path: str, duration_ms: int = 0) -> dict:
     """Send a local file to a chat as the user. Images (jpg/png/gif/webp) are sent as photos, videos as videos (pass duration_ms), anything else as a file attachment. file_path is on the machine running the server. Only call with the user's explicit approval."""
+    chat_id = _require_chat(chat_id)
     api = C.get_api()
     path = _local_file(file_path)
     kind = C.media_kind(path)
@@ -439,6 +502,7 @@ def line_send_file(chat_id: str, file_path: str, duration_ms: int = 0) -> dict:
 @tool(SEND, guard=True)
 def line_send_voice(chat_id: str, audio_path: str, duration_ms: int = 0) -> dict:
     """Send an audio file (m4a/aac recommended) as a LINE voice message as the user. Pass duration_ms so LINE shows the right length. audio_path is on the machine running the server. Only call with the user's explicit approval."""
+    chat_id = _require_chat(chat_id)
     api = C.get_api()
     return _sent(api.send_audio(chat_id, _local_file(audio_path), duration_ms=max(0, int(duration_ms))))
 
@@ -446,8 +510,10 @@ def line_send_voice(chat_id: str, audio_path: str, duration_ms: int = 0) -> dict
 @tool(SEND, guard=True)
 def line_send_sticker(chat_id: str, package_id: str, sticker_id: str) -> dict:
     """Send a LINE sticker to a chat as the user. The user must own the sticker pack; package_id/sticker_id come from the 'sticker' field in line_read (e.g. a sticker the user sent before). Only call with the user's explicit approval."""
+    chat_id = _require_chat(chat_id)
     api = C.get_api()
-    return _sent(api.send_sticker(chat_id, str(package_id), str(sticker_id)))
+    return _sent(api.send_sticker(chat_id, _require_id(package_id, "package_id"),
+                                   _require_id(sticker_id, "sticker_id")))
 
 
 @tool(SEND, guard=True)
@@ -456,31 +522,35 @@ def line_react(message_id: str, reaction: str = "nice") -> dict:
     key = reaction.strip().lower()
     if key not in C.REACTIONS:
         raise ValueError(f"reaction must be one of {', '.join(C.REACTIONS)}")
-    C.get_api().react(str(message_id), C.REACTIONS[key])
-    return {"reacted": True, "message_id": str(message_id), "reaction": key}
+    message_id = _require_id(message_id)
+    C.get_api().react(message_id, C.REACTIONS[key])
+    return {"reacted": True, "message_id": message_id, "reaction": key}
 
 
 @tool(SEND, guard=True)
 def line_unreact(message_id: str) -> dict:
     """Remove your reaction from a message. Only call with the user's explicit approval."""
-    C.get_api().cancel_reaction(str(message_id))
-    return {"unreacted": True, "message_id": str(message_id)}
+    message_id = _require_id(message_id)
+    C.get_api().cancel_reaction(message_id)
+    return {"unreacted": True, "message_id": message_id}
 
 
 @tool(SEND, guard=True)
 def line_unsend(message_id: str) -> dict:
     """Unsend (recall) a message you sent, for everyone in the chat. Only works on your own recent messages. Only call with the user's explicit approval."""
+    message_id = _require_id(message_id)
     api = C.get_api()
-    api.unsend_message(str(message_id))
+    api.unsend_message(message_id)
     st = S.get_store()
     if st:
-        st.mark_unsent(str(message_id))
-    return {"unsent": True, "message_id": str(message_id)}
+        st.mark_unsent(message_id)
+    return {"unsent": True, "message_id": message_id}
 
 
-@tool(MARK)
+@tool(MARK, guard=True)
 def line_mark_read(chat_id: str) -> dict:
     """Mark a chat as read up to its latest message. This sends read receipts ("Read") to the other people in the chat — only call when the user asked for it."""
+    chat_id = _require_chat(chat_id)
     api = C.get_api()
     msgs = [m for m in C.read_messages(api, chat_id, 1) if isinstance(m, dict)]
     if not msgs:

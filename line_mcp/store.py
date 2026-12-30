@@ -335,7 +335,14 @@ class LiveSync(threading.Thread):
             log.warning("could not process operation %s: %s", op.type, exc)
 
 
-POLL_SECONDS = int(float(os.environ.get("LINE_MCP_POLL_SECONDS") or 60))
+def _poll_seconds() -> int:
+    try:
+        return max(15, min(3600, int(float(os.environ.get("LINE_MCP_POLL_SECONDS") or 60))))
+    except (TypeError, ValueError):
+        return 60
+
+
+POLL_SECONDS = _poll_seconds()
 
 
 class BoxPoller(threading.Thread):
@@ -396,6 +403,10 @@ class BoxPoller(threading.Thread):
             except Exception as exc:
                 self.error = str(exc)[:200]
                 log.info("box poll failed: %s", exc)
+                # Auth / abuse signals: polling every minute only makes it
+                # worse. Pause long; a fresh login restarts sync anyway.
+                if getattr(exc, "code", None) in (0, 1, 4, 8, 35) or "session" in str(exc).lower():
+                    self._stop.wait(900)
 
 
 _sync: LiveSync | None = None

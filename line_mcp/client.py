@@ -88,7 +88,9 @@ def get_api() -> OkLine:
             path = session_path()
             if not os.path.exists(path):
                 raise RuntimeError(
-                    f"No LINE session found at {path}. Run `line-mcp login` first."
+                    f"No LINE session found at {path}. Run `line-mcp login` first "
+                    "(or line_login_start). / LINEのセッションがありません。"
+                    "先に `line-mcp login` でログインしてください。"
                 )
             ensure_node_env()
             api = OkLine.from_tokens_file(path, record=False)
@@ -709,8 +711,15 @@ def download_media_to_file(
     else:
         safe_name = f"{message_id}_{safe_name}"
     path = os.path.join(directory, safe_name)
-    with open(path, "wb") as f:
+    if os.path.exists(path):  # never silently overwrite an earlier download
+        stem, ext = os.path.splitext(safe_name)
+        n = 2
+        while os.path.exists(path):
+            path = os.path.join(directory, f"{stem} ({n}){ext}")
+            n += 1
+    with open(path, "xb") as f:
         f.write(data)
+    os.chmod(path, 0o600)
     return {"path": path, "mime": mime, "bytes": len(data)}
 
 

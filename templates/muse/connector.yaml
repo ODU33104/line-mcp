@@ -1,0 +1,6 @@
+id: "custom.line"
+title: "LINE"
+description: "Read the user's personal LINE messages via the unofficial line-mcp companion-device login; read-centred, sending and marking read only with explicit approval."
+include_in_prompt: true
+require_auth: false
+aliases: ["line-mcp"]
