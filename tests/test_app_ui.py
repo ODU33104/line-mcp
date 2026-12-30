@@ -96,3 +96,28 @@ def test_dashboard_survives_store_disabled(monkeypatch):
     out = server.line_dashboard.sync()
     assert out["important"]["candidates"] == []
     assert "store is disabled" in out["important_error"]
+
+
+def test_html_bubbles_never_overflow_on_phone():
+    html = app_ui.DASHBOARD_HTML
+    assert "overflow-x:hidden" in html
+    assert "max-width:min(78%,calc(100vw - 72px))" in html
+    assert "overflow-wrap:anywhere" in html
+    assert "word-break:break-word" in html
+
+
+def test_html_scheduled_send_flow():
+    html = app_ui.DASHBOARD_HTML
+    for needle in (
+        'id="schedule-btn"',
+        'id="send-at"',
+        'type="datetime-local"',
+        'callTool("line_schedule_send"',
+        'callTool("line_scheduled_list"',
+        'callTool("line_scheduled_cancel"',
+        "この日時で予約する",
+    ):
+        assert needle in html, needle
+    # Scheduling still goes through preview + explicit approval.
+    assert 'previewSend("schedule")' in html
+    assert "line_mark_read" not in html

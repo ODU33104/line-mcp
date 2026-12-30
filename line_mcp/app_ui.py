@@ -40,11 +40,11 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 <style>
 :root{--green:#06c755;--green-d:#05a648;--bg:#8ea6c1;--panel:#fff;--ink:#1c1e21;--muted:#6b7280;--line:#e5e7eb;--bubble-me:#a8e063;--danger:#d93025}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;padding:0;font-family:-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;color:var(--ink);background:#f4f6f8;font-size:15px}
+html,body{margin:0;padding:0;max-width:100%;overflow-x:hidden;font-family:-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;color:var(--ink);background:#f4f6f8;font-size:15px}
 header{position:sticky;top:0;z-index:5;background:var(--green);color:#fff;padding:10px 14px;display:flex;align-items:center;gap:10px}
-header .title{font-weight:700;font-size:17px;flex:1}
+header .title{font-weight:700;font-size:17px;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 header button{background:rgba(255,255,255,.2);border:0;color:#fff;border-radius:999px;padding:6px 12px;font-size:13px;cursor:pointer}
-main{max-width:640px;margin:0 auto;padding:12px 12px 32px}
+main{width:100%;max-width:640px;margin:0 auto;padding:12px 12px 32px}
 .card{background:var(--panel);border-radius:14px;padding:14px;margin-bottom:12px;box-shadow:0 1px 3px rgba(0,0,0,.06)}
 .card h2{margin:0 0 10px;font-size:14px;color:var(--muted);font-weight:700}
 .big{font-size:26px;font-weight:800}
@@ -60,27 +60,35 @@ main{max-width:640px;margin:0 auto;padding:12px 12px 32px}
 .imp{padding:10px 4px;border-top:1px solid var(--line);cursor:pointer}
 .imp:first-of-type{border-top:0}
 .imp .meta{font-size:12px;color:var(--muted)}
-.imp .text{margin:2px 0;word-break:break-word}
+.imp .text{margin:2px 0;overflow-wrap:anywhere;word-break:break-word;line-height:1.5}
 .imp .reasons{font-size:11px;color:var(--green-d)}
 .empty{color:var(--muted);padding:8px 4px}
-#chatview{display:none;flex-direction:column;height:calc(100dvh - 49px);max-width:640px;margin:0 auto}
-#messages{flex:1;overflow-y:auto;background:var(--bg);padding:14px 12px}
-.msg{margin:0 0 10px;display:flex;flex-direction:column}
+#chatview{display:none;flex-direction:column;height:calc(100dvh - 49px);width:100%;max-width:640px;margin:0 auto}
+#messages{flex:1;overflow-y:auto;overflow-x:hidden;background:var(--bg);padding:14px 12px}
+.msg{margin:0 0 10px;display:flex;flex-direction:column;width:100%;min-width:0}
 .msg .who{font-size:11px;color:#fff;margin:0 0 2px 4px;text-shadow:0 1px 2px rgba(0,0,0,.25)}
-.bubble{max-width:78%;padding:9px 12px;border-radius:16px;background:#fff;word-break:break-word;white-space:pre-wrap;line-height:1.45}
+.bubble{max-width:min(78%,calc(100vw - 72px));min-width:0;padding:10px 13px;border-radius:16px;background:#fff;overflow-wrap:anywhere;word-break:break-word;white-space:pre-wrap;line-height:1.55;font-size:15.5px;box-shadow:0 1px 2px rgba(0,0,0,.08)}
 .msg.me{align-items:flex-end}
 .msg.me .bubble{background:var(--bubble-me);border-bottom-right-radius:4px}
 .msg:not(.me) .bubble{border-bottom-left-radius:4px}
 .msg .when{font-size:10px;color:#fff;margin-top:2px;text-shadow:0 1px 2px rgba(0,0,0,.25)}
 #composer{display:flex;gap:8px;padding:10px;background:#fff;border-top:1px solid var(--line)}
-#composer textarea{flex:1;border:1px solid var(--line);border-radius:18px;padding:10px 14px;font-size:16px;resize:none;max-height:96px;font-family:inherit}
+#composer textarea{flex:1;min-width:0;border:1px solid var(--line);border-radius:18px;padding:10px 14px;font-size:16px;resize:none;max-height:96px;font-family:inherit}
+#composer button.sub{background:#eef1f4;color:var(--ink);padding:0 14px}
 #composer button{background:var(--green);color:#fff;border:0;border-radius:999px;padding:0 18px;font-weight:700;cursor:pointer}
 #composer button:disabled{background:#c9ced6}
 #modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:10;align-items:flex-end;justify-content:center}
-#modal .sheet{background:#fff;border-radius:18px 18px 0 0;padding:18px;width:100%;max-width:640px}
+#modal .sheet{background:#fff;border-radius:18px 18px 0 0;padding:18px;width:100%;max-width:640px;max-height:92dvh;overflow-y:auto;overflow-x:hidden}
 #modal .sheet h3{margin:0 0 8px}
 #modal .dest{color:var(--muted);font-size:13px}
-#modal .text{background:#f4f6f8;border-radius:12px;padding:12px;white-space:pre-wrap;word-break:break-word;margin:10px 0}
+#modal .text{background:#f4f6f8;border-radius:12px;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;line-height:1.55;margin:10px 0}
+#modal input[type=datetime-local]{width:100%;max-width:100%;border:1px solid var(--line);border-radius:12px;padding:11px 12px;font-size:16px;font-family:inherit;margin:6px 0}
+.sched{padding:10px 4px;border-top:1px solid var(--line)}
+.sched:first-of-type{border-top:0}
+.sched .meta{font-size:12px;color:var(--muted)}
+.sched .text{margin:3px 0;overflow-wrap:anywhere;word-break:break-word;line-height:1.5}
+.sched button{border:0;border-radius:999px;padding:7px 14px;background:#eef1f4;font-weight:700;cursor:pointer}
+.sched button.armed{background:var(--danger);color:#fff}
 #modal .warn{color:var(--danger);font-size:13px}
 #modal .actions{display:flex;gap:10px;margin-top:14px}
 #modal button{flex:1;padding:13px;border-radius:999px;border:0;font-weight:700;font-size:15px;cursor:pointer}
@@ -108,6 +116,11 @@ main{max-width:640px;margin:0 auto;padding:12px 12px 32px}
     <div id="important"></div>
   </section>
   <section class="card">
+    <h2>送信予約</h2>
+    <div id="scheduled"><div class="empty">読み込み中…</div></div>
+    <div class="empty">サーバーが動いている間に送信されます</div>
+  </section>
+  <section class="card">
     <h2>チャット</h2>
     <div id="chats"></div>
   </section>
@@ -116,6 +129,7 @@ main{max-width:640px;margin:0 auto;padding:12px 12px 32px}
   <div id="messages"></div>
   <div id="composer">
     <textarea id="draft" rows="1" placeholder="メッセージを入力"></textarea>
+    <button id="schedule-btn" class="sub">予約</button>
     <button id="preview-btn">確認</button>
   </div>
 </section>
@@ -125,6 +139,11 @@ main{max-width:640px;margin:0 auto;padding:12px 12px 32px}
     <div class="dest" id="modal-dest"></div>
     <div class="text" id="modal-text"></div>
     <div class="warn" id="modal-warn"></div>
+    <div id="modal-when" class="hidden">
+      <label for="send-at">送信日時</label>
+      <input type="datetime-local" id="send-at">
+      <div class="dest">サーバーが動いている間に送信されます。止まっていたら、次に動いたときに遅れて送られます。</div>
+    </div>
     <div class="actions">
       <button id="cancel">やめる</button>
       <button id="approve">送信する</button>
@@ -212,6 +231,34 @@ function renderDashboard(data){
     el.addEventListener("click", () => openChat(el.dataset.chat, el.dataset.name)));
   $("home").classList.remove("hidden");
   setStatus("");
+  loadScheduled();
+}
+async function loadScheduled(){
+  try {
+    const items = await callTool("line_scheduled_list", {});
+    const list = Array.isArray(items) ? items : [];
+    $("scheduled").innerHTML = list.length ? list.map(i =>
+      `<div class="sched"><div class="meta">${esc(i.chat_name||i.chat_id||"")} ・ ${esc(when(i.send_at))} ・ ${esc(i.status||"")}</div>
+       <div class="text">${esc(i.text||"")}</div>
+       ${i.error ? `<div class="warn">${esc(i.error)}</div>` : ""}
+       ${i.status === "pending" ? `<button data-cancel="${esc(i.id)}">取消</button>` : ""}
+       </div>`).join("")
+      : `<div class="empty">予約はありません</div>`;
+    document.querySelectorAll("[data-cancel]").forEach(el =>
+      el.addEventListener("click", () => cancelScheduled(el)));
+  } catch (e) {
+    $("scheduled").innerHTML = `<div class="empty">予約一覧を読み込めませんでした</div>`;
+  }
+}
+async function cancelScheduled(el){
+  if (!el.classList.contains("armed")) { // two-step: no confirm() in sandboxed iframes
+    el.classList.add("armed"); el.textContent = "本当に取消する";
+    setTimeout(() => { el.classList.remove("armed"); el.textContent = "取消"; }, 4000);
+    return;
+  }
+  el.disabled = true;
+  try { await callTool("line_scheduled_cancel", {item_id: el.dataset.cancel}); await loadScheduled(); }
+  catch (e) { setStatus("取消できませんでした: " + e.message); el.disabled = false; }
 }
 async function refresh(){
   setStatus("更新中…");
@@ -256,23 +303,46 @@ function closeChat(){
 }
 // --- send: preview -> explicit approval -> line_send ---
 let pendingSend = null;
-async function previewSend(){
+function defaultSendAt(){
+  const d = new Date(Date.now() + 60 * 60 * 1000);
+  d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+  return d.toISOString().slice(0, 16);
+}
+async function previewSend(mode){
   const text = $("draft").value.trim();
   if (!currentChat || !text) return;
   $("preview-btn").disabled = true;
+  $("schedule-btn").disabled = true;
   try {
     const p = await callTool("line_preview_send", {chat_id: currentChat.chat_id, text});
-    pendingSend = {chat_id: currentChat.chat_id, text};
+    pendingSend = {chat_id: currentChat.chat_id, text, mode: mode === "schedule" ? "schedule" : "send"};
     $("modal-dest").textContent = "宛先: " + (p.chat_name || currentChat.name) + "（" + (p.chars ?? text.length) + "文字）";
     $("modal-text").textContent = p.text || text;
     $("modal-warn").textContent = (p.warnings || []).join(" / ");
+    $("modal-when").classList.toggle("hidden", pendingSend.mode !== "schedule");
+    if (pendingSend.mode === "schedule" && !$("send-at").value) $("send-at").value = defaultSendAt();
+    $("approve").textContent = pendingSend.mode === "schedule" ? "この日時で予約する" : "送信する";
     $("modal").style.display = "flex";
   } catch (e) { setStatus("確認できませんでした: " + e.message); }
-  finally { $("preview-btn").disabled = false; }
+  finally { $("preview-btn").disabled = false; $("schedule-btn").disabled = false; }
 }
 async function approveSend(){
   if (!pendingSend) return;
-  const {chat_id, text} = pendingSend;
+  const {chat_id, text, mode} = pendingSend;
+  if (mode === "schedule") {
+    const value = $("send-at").value;
+    if (!value) { $("modal-warn").textContent = "送信日時を選んでください"; return; }
+    pendingSend = null;
+    $("modal").style.display = "none";
+    try {
+      const item = await callTool("line_schedule_send",
+        {chat_id, text, send_at: new Date(value).toISOString()});
+      $("draft").value = "";
+      setStatus("送信予約しました: " + when(item.send_at));
+      await loadScheduled();
+    } catch (e) { setStatus("予約できませんでした: " + e.message); }
+    return;
+  }
   pendingSend = null;
   $("modal").style.display = "none";
   try {
@@ -283,7 +353,8 @@ async function approveSend(){
 }
 $("back").addEventListener("click", closeChat);
 $("refresh").addEventListener("click", () => currentChat ? openChat(currentChat.chat_id, currentChat.name) : refresh());
-$("preview-btn").addEventListener("click", previewSend);
+$("preview-btn").addEventListener("click", () => previewSend("send"));
+$("schedule-btn").addEventListener("click", () => previewSend("schedule"));
 $("cancel").addEventListener("click", () => { pendingSend = null; $("modal").style.display = "none"; });
 $("approve").addEventListener("click", approveSend);
 // --- handshake, then initial data via tool-result or a direct call ---

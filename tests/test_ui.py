@@ -217,3 +217,13 @@ def test_lan_url_only_when_lan_enabled(monkeypatch):
         assert lan.lan_url == f"http://192.168.1.23:{port}/?token={lan.token}"
     finally:
         lan._server.server_close()
+
+
+def test_page_bubbles_never_overflow_on_phone():
+    from line_mcp.ui import _PAGE
+
+    assert "overflow-x:hidden" in _PAGE
+    assert "max-width:min(78%,calc(100vw - 48px))" in _PAGE
+    assert "max-width:min(88%,calc(100vw - 40px))" in _PAGE
+    assert "overflow-wrap:anywhere" in _PAGE
+    assert "word-break:break-word" in _PAGE
